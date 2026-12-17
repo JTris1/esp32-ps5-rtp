@@ -1,0 +1,127 @@
+menu "PS5 USB DAC <-> RTP bridge"
+
+    menu "Wi-Fi"
+        config BRIDGE_WIFI_SSID
+            string "Wi-Fi SSID"
+            default "myssid"
+
+        config BRIDGE_WIFI_PASSWORD
+            string "Wi-Fi password"
+            default "mypassword"
+
+        config BRIDGE_HOSTNAME
+            string "DHCP hostname"
+            default "ps5-dac"
+    endmenu
+
+    menu "USB device identity"
+        config BRIDGE_USB_VID
+            hex "USB Vendor ID"
+            default 0x303A
+            help
+                0x303A is Espressif's VID. The PS5 does not whitelist VID/PID for
+                class-compliant UAC1 audio, but you may change it if needed.
+
+        config BRIDGE_USB_PID
+            hex "USB Product ID"
+            default 0x8250
+
+        config BRIDGE_USB_MANUFACTURER
+            string "Manufacturer string"
+            default "ESP32-S3"
+
+        config BRIDGE_USB_PRODUCT
+            string "Product string"
+            default "USB Audio Bridge"
+
+        config BRIDGE_USB_SERIAL
+            string "Serial number string"
+            default "000001"
+
+        choice BRIDGE_TERMINAL_TYPE
+            prompt "USB terminal types reported to the host"
+            default BRIDGE_TERMINAL_HEADSET
+            help
+                "Headset" (0x0402) makes the PS5 treat the device as a chat headset,
+                so it routes party/game chat to it and uses its mic.
+                "Speaker + Microphone" (0x0301 / 0x0201) is the alternative
+                used by many generic USB sound cards.
+
+            config BRIDGE_TERMINAL_HEADSET
+                bool "Headset (0x0402)"
+            config BRIDGE_TERMINAL_SPK_MIC
+                bool "Speaker (0x0301) + Microphone (0x0201)"
+        endchoice
+    endmenu
+
+    menu "RTP: game audio out (PS5 -> PipeWire)"
+        config BRIDGE_SPK_DEST_IP
+            string "Destination IP (PipeWire host, or multicast group)"
+            default "224.0.0.56"
+            help
+                224.0.0.56 is PipeWire's default RTP multicast group. Unicast to
+                the PipeWire machine's IP is usually more reliable over Wi-Fi.
+
+        config BRIDGE_SPK_DEST_PORT
+            int "Destination UDP port"
+            default 46000
+
+        config BRIDGE_SPK_PTIME_MS
+            int "Packet time (ms of audio per RTP packet)"
+            range 1 6
+            default 4
+            help
+                48 kHz stereo S16: 192 bytes per ms. 6 ms (1152 bytes) still
+                fits PipeWire's default 1280-byte net.mtu.
+
+        config BRIDGE_SPK_PAYLOAD_TYPE
+            int "RTP payload type"
+            range 96 127
+            default 127
+            help
+                PipeWire uses dynamic payload type 127 by default.
+
+        config BRIDGE_SAP_ENABLE
+            bool "Announce the stream with SAP/SDP (for module-rtp-sap)"
+            default y
+
+        config BRIDGE_SAP_IP
+            string "SAP multicast group"
+            depends on BRIDGE_SAP_ENABLE
+            default "224.0.0.56"
+
+        config BRIDGE_SAP_PORT
+            int "SAP port"
+            depends on BRIDGE_SAP_ENABLE
+            default 9875
+
+        config BRIDGE_SESSION_NAME
+            string "SDP session name"
+            depends on BRIDGE_SAP_ENABLE
+            default "PS5 Game Audio"
+    endmenu
+
+    menu "RTP: microphone in (PipeWire -> PS5)"
+        config BRIDGE_MIC_LISTEN_PORT
+            int "Local UDP port to receive mic RTP on"
+            default 46002
+
+        config BRIDGE_MIC_MULTICAST_GROUP
+            string "Multicast group to join (empty = unicast only)"
+            default ""
+
+        config BRIDGE_MIC_RTP_CHANNELS
+            int "Channels in the incoming RTP stream (1 or 2, S16BE @ 48 kHz)"
+            range 1 2
+            default 1
+            help
+                Must match audio.channels of PipeWire's module-rtp-sink.
+                Stereo is down-mixed to the mono USB microphone.
+
+        config BRIDGE_MIC_JITTER_MS
+            int "Jitter buffer target (ms)"
+            range 5 200
+            default 30
+    endmenu
+
+endmenu

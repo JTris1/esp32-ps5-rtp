@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PS5 Audio Bridge</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #fff; --fg: #1d2330; --muted: #677085; --line: #e2e5eb;
+  --accent: #2f6fdf; --good: #1f8a4c; --warn: #b7791f; --bad: #c53030;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #12151b; --card: #1b1f27; --fg: #e6e9ef; --muted: #8a93a6; --line: #2a303b;
+          --accent: #6c9cff; --good: #48bb78; --warn: #ecc94b; --bad: #fc8181; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+       background: var(--bg); color: var(--fg); }
+header { padding: 16px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+         border-bottom: 1px solid var(--line); background: var(--card); }
+header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+.pill { font-size: 12px; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line);
+        color: var(--muted); white-space: nowrap; }
+.pill.ok { color: var(--good); border-color: currentColor; }
+.pill.bad { color: var(--bad); border-color: currentColor; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+           margin: 0 0 10px; font-weight: 600; }
+.row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0;
+       border-bottom: 1px dashed var(--line); }
+.row:last-child { border-bottom: 0; }
+.row .k { color: var(--muted); }
+.row .v { font-variant-numeric: tabular-nums; text-align: right; }
+.v.good { color: var(--good); } .v.warn { color: var(--warn); } .v.bad { color: var(--bad); }
+.hint { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 1em; }
+.hint.warn { color: var(--warn); }
+canvas { width: 100%; height: 160px; display: block; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 5px; }
+form { display: grid; gap: 14px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin: 0;
+           display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+legend { padding: 0 6px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+label { display: grid; gap: 4px; font-size: 13px; }
+label small { color: var(--muted); font-size: 11.5px; }
+input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line);
+                background: var(--bg); color: var(--fg); width: 100%; }
+label.check { display: flex; align-items: center; gap: 8px; }
+label.check input { width: auto; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line);
+         background: var(--card); color: var(--fg); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { color: var(--bad); }
+#msg { font-size: 13px; }
+#msg.err { color: var(--bad); } #msg.ok { color: var(--good); }
+.banner { background: var(--warn); color: #000; padding: 8px 12px; border-radius: 8px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PS5 Audio Bridge</h1>
+  <span class="pill" id="p-conn">connecting…</span>
+  <span class="pill" id="p-usb">USB</span>
+  <span class="pill" id="p-spk">game audio</span>
+  <span class="pill" id="p-mic">mic</span>
+</header>
+<main>
+  <div class="banner" id="reboot-banner">USB terminal type changed. It takes effect after a reboot
+    (the PS5 will see the device reconnect). <button id="reboot2">Reboot now</button></div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Game audio (PS5 → PC)</h2>
+      <div class="row"><span class="k">From PS5</span><span class="v" id="s-in">–</span></div>
+      <div class="row"><span class="k">RTP packets sent</span><span class="v" id="s-tx">–</span></div>
+      <div class="row"><span class="k">Send errors /s</span><span class="v" id="s-txerr">–</span></div>
+      <div class="row"><span class="k">Buffer overflows /s</span><span class="v" id="s-ovf">–</span></div>
+      <div class="row"><span class="k">PS5 volume</span><span class="v" id="s-vol">–</span></div>
+      <div class="hint" id="s-hint"></div>
+    </section>
+
+    <section class="card">
+      <h2>Microphone (PC → PS5)</h2>
+      <div class="row"><span class="k">RTP packets /s</span><span class="v" id="m-rx">–</span></div>
+      <div class="row"><span class="k">Buffer level / target</span><span class="v" id="m-lvl">–</span></div>
+      <div class="row"><span class="k">Underruns (total)</span><span class="v" id="m-und">–</span></div>
+      <div class="row"><span class="k">Lost audio (total)</span><span class="v" id="m-lost">–</span></div>
+      <div class="row"><span class="k">Late / bad packets</span><span class="v" id="m-late">–</span></div>
+      <div class="row"><span class="k">Clock drift correction</span><span class="v" id="m-drift">–</span></div>
+      <div class="row"><span class="k">PS5 mic volume</span><span class="v" id="m-vol">–</span></div>
+      <div class="hint" id="m-hint"></div>
+    </section>
+
+    <section class="card">
+      <h2>System</h2>
+      <div class="row"><span class="k">IP</span><span class="v" id="y-ip">–</span></div>
+      <div class="row"><span class="k">Wi-Fi signal</span><span class="v" id="y-rssi">–</span></div>
+      <div class="row"><span class="k">CPU load (core 0 / core 1)</span><span class="v" id="y-cpu">–</span></div>
+      <div class="row"><span class="k">Free heap (min)</span><span class="v" id="y-heap">–</span></div>
+      <div class="row"><span class="k">USB terminal type</span><span class="v" id="y-tt">–</span></div>
+      <div class="row"><span class="k">Uptime</span><span class="v" id="y-up">–</span></div>
+      <div class="hint" id="y-hint"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Mic jitter buffer, last 3 minutes</h2>
+    <canvas id="chart" width="1000" height="160"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>buffer level (ms)</span>
+      <span><i style="background:var(--muted)"></i>target</span>
+      <span><i style="background:var(--bad)"></i>underrun</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Settings</h2>
+    <form id="f">
+      <fieldset>
+        <legend>Game audio RTP (PS5 → PipeWire)</legend>
+        <label>Destination IP<input name="spk_dest_ip" required>
+          <small>PC IP for unicast (most reliable on Wi-Fi), or 224.0.0.56 multicast</small></label>
+        <label>Destination port<input name="spk_dest_port" type="number" min="1" max="65535"></label>
+        <label>Packet time (ms)<input name="spk_ptime_ms" type="number" min="1" max="6">
+          <small>Higher = fewer packets, helps a busy Wi-Fi</small></label>
+        <label>Payload type<input name="spk_payload_type" type="number" min="96" max="127"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Microphone RTP (PipeWire → PS5)</legend>
+        <label>Jitter buffer (ms)<input name="mic_jitter_ms" type="number" min="5" max="200">
+          <small>Raise if underruns climb; adds mic delay</small></label>
+        <label>Listen port<input name="mic_listen_port" type="number" min="1" max="65535"></label>
+        <label>Channels in stream<select name="mic_channels"><option value="1">1 (mono)</option>
+          <option value="2">2 (stereo, downmixed)</option></select>
+          <small>Must match audio.channels of the PipeWire rtp-sink</small></label>
+        <label>Multicast group<input name="mic_group" placeholder="(unicast only)"></label>
+      </fieldset>
+      <fieldset>
+        <legend>SAP discovery</legend>
+        <label class="check"><input type="checkbox" name="sap_enable">Announce stream via SAP</label>
+        <label>Session name<input name="session_name"></label>
+        <label>SAP group<input name="sap_ip"></label>
+        <label>SAP port<input name="sap_port" type="number" min="1" max="65535"></label>
+      </fieldset>
+      <fieldset>
+        <legend>USB (applies after reboot)</legend>
+        <label>Terminal type<select name="usb_headset">
+          <option value="true">Headset (0x0402)</option>
+          <option value="false">Speaker + Microphone (0x0301 / 0x0201)</option></select>
+          <small>Try the other one if the PS5 doesn't route chat to the device</small></label>
+      </fieldset>
+      <div class="actions">
+        <button class="primary" type="submit">Apply &amp; save</button>
+        <button type="button" id="reload">Revert</button>
+        <button type="button" id="defaults">Restore defaults</button>
+        <button type="button" class="danger" id="reboot">Reboot</button>
+        <span id="msg"></span>
+      </div>
+    </form>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const form = $('f');
+const NUM = ['spk_dest_port','spk_ptime_ms','spk_payload_type','sap_port','mic_listen_port','mic_channels','mic_jitter_ms'];
+let prev = null, prevT = 0, hist = [], dirty = false;
+
+function set(id, text, cls) { const e = $(id); e.textContent = text; e.className = 'v' + (cls ? ' ' + cls : ''); }
+function pill(id, on, text) { const e = $(id); e.textContent = text; e.className = 'pill' + (on ? ' ok' : ''); }
+function fmtDur(s) { const h = Math.floor(s/3600), m = Math.floor(s/60)%60; return (h ? h+'h ' : '') + m + 'm ' + (s%60) + 's'; }
+function vol(db, mute) { return mute ? 'muted' : (db.toFixed(1) + ' dB'); }
+
+async function poll() {
+  try {
+    const r = await fetch('/api/stats', {cache: 'no-store'});
+    const s = await r.json();
+    const now = performance.now();
+    const dt = prev ? (now - prevT) / 1000 : 0;
+    const rate = (a, b) => dt > 0 ? Math.max(0, (a - b) / dt) : 0;
+    pill('p-conn', true, 'online');
+    pill('p-usb', s.usb.mounted, s.usb.mounted ? 'USB connected' : 'USB not connected');
+    pill('p-spk', s.usb.spk_active, s.usb.spk_active ? 'game audio streaming' : 'game audio idle');
+    pill('p-mic', s.usb.mic_active, s.usb.mic_active ? 'PS5 mic open' : 'PS5 mic closed');
+
+    // Speaker
+    const inRate = prev ? rate(s.spk.bytes_in, prev.spk.bytes_in) : 0;
+    const txErr = prev ? rate(s.spk.tx_errors, prev.spk.tx_errors) : 0;
+    const ovf = prev ? rate(s.spk.overflows, prev.spk.overflows) : 0;
+    set('s-in', s.usb.spk_active ? (inRate/1000).toFixed(1) + ' kB/s' : 'idle',
+        s.usb.spk_active && prev && Math.abs(inRate - 192000) > 4000 ? 'warn' : '');
+    set('s-tx', s.spk.tx_packets.toLocaleString() + (prev ? '  (' + rate(s.spk.tx_packets, prev.spk.tx_packets).toFixed(0) + '/s)' : ''));
+    set('s-txerr', txErr.toFixed(1), txErr > 0 ? 'bad' : 'good');
+    set('s-ovf', ovf.toFixed(0), ovf > 0 ? 'bad' : 'good');
+    set('s-vol', vol(s.usb.spk_vol, s.usb.spk_mute));
+    const sh = $('s-hint');
+    if (txErr > 0) { sh.textContent = 'Wi-Fi can\'t keep up: raise packet time, move the ESP32 closer, or use unicast.'; sh.className = 'hint warn'; }
+    else if (ovf > 0) { sh.textContent = 'Network task falling behind: raise packet time.'; sh.className = 'hint warn'; }
+    else { sh.textContent = 'If PS5 audio crackles on the PC with no errors here, raise sess.latency.msec in PipeWire.'; sh.className = 'hint'; }
+
+    // Mic
+    const und = s.mic.underruns, undNew = prev ? und - prev.mic.underruns : 0;
+    const rxRate = prev ? rate(s.mic.rx_packets, prev.mic.rx_packets) : 0;
+    set('m-rx', rxRate.toFixed(0) + (s.mic.pkt_frames ? '  (' + (s.mic.pkt_frames/48).toFixed(1) + ' ms each)' : ''),
+        s.usb.mic_active && prev && rxRate === 0 ? 'warn' : '');
+    const lvlPct = s.mic.target_ms ? s.mic.level_ms / s.mic.target_ms : 0;
+    set('m-lvl', s.mic.level_ms.toFixed(1) + ' / ' + s.mic.target_ms.toFixed(0) + ' ms',
+        !s.usb.mic_active ? '' : (lvlPct < 0.3 ? 'bad' : lvlPct < 0.6 ? 'warn' : 'good'));
+    set('m-und', und.toLocaleString() + (undNew > 0 ? '  (+' + undNew + ')' : ''), undNew > 0 ? 'bad' : '');
+    set('m-lost', (s.mic.lost_samples / 48).toFixed(0) + ' ms');
+    set('m-late', s.mic.late + ' / ' + s.mic.bad, s.mic.bad > 0 ? 'warn' : '');
+    set('m-drift', (s.mic.drift_ppm > 0 ? '+' : '') + s.mic.drift_ppm + ' ppm',
+        Math.abs(s.mic.drift_ppm) > 4500 ? 'bad' : Math.abs(s.mic.drift_ppm) > 1000 ? 'warn' : '');
+    set('m-vol', vol(s.usb.mic_vol, s.usb.mic_mute));
+    const mh = $('m-hint');
+    if (!s.usb.mic_active) { mh.textContent = 'The PS5 opens the mic when chat or party audio needs it.'; mh.className = 'hint'; }
+    else if (rxRate === 0 && prev) { mh.textContent = 'No mic packets arriving: check the PipeWire rtp-sink destination IP/port.'; mh.className = 'hint warn'; }
+    else if (undNew > 0) { mh.textContent = 'Underruns: raise the mic jitter buffer (10–20 ms at a time).'; mh.className = 'hint warn'; }
+    else if (Math.abs(s.mic.drift_ppm) > 4500) { mh.textContent = 'Drift pinned at the limit: is the PipeWire sender really 48 kHz?'; mh.className = 'hint warn'; }
+    else { mh.textContent = 'Healthy. Lower the jitter buffer for less delay if underruns stay at zero.'; mh.className = 'hint'; }
+
+    // System
+    set('y-ip', s.sys.ip || '–');
+    if (s.sys.rssi !== undefined)
+      set('y-rssi', s.sys.rssi + ' dBm (ch ' + s.sys.channel + ')', s.sys.rssi > -60 ? 'good' : s.sys.rssi > -72 ? 'warn' : 'bad');
+    set('y-cpu', s.sys.cpu0 + '% / ' + s.sys.cpu1 + '%', Math.max(s.sys.cpu0, s.sys.cpu1) > 80 ? 'warn' : '');
+    set('y-heap', Math.round(s.sys.heap/1024) + ' KB (' + Math.round(s.sys.heap_min/1024) + ' KB)');
+    set('y-tt', s.usb.headset ? 'Headset' : 'Speaker + Mic');
+    set('y-up', fmtDur(s.uptime));
+    const yh = $('y-hint');
+    if (s.sys.rssi !== undefined && s.sys.rssi <= -72) { yh.textContent = 'Weak Wi-Fi signal: expect dropouts. Move the ESP32 or the AP.'; yh.className = 'hint warn'; }
+    else { yh.textContent = ''; }
+    $('reboot-banner').style.display = s.sys.reboot_pending ? 'block' : 'none';
+
+    hist.push({lvl: s.usb.mic_active ? s.mic.level_ms : null, tgt: s.mic.target_ms, und: undNew > 0});
+    if (hist.length > 180) hist.shift();
+    draw();
+    prev = s; prevT = now;
+  } catch (e) {
+    pill('p-conn', false, 'offline');
+    $('p-conn').className = 'pill bad';
+  }
+}
+
+function draw() {
+  const c = $('chart'), ctx = c.getContext('2d');
+  const W = c.width = c.clientWidth * devicePixelRatio, H = c.height = 160 * devicePixelRatio;
+  ctx.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.documentElement);
+  const max = Math.max(10, ...hist.map(h => Math.max(h.lvl || 0, h.tgt * 1.6)));
+  const x = i => (i / 179) * W, y = v => H - (v / max) * (H - 14 * devicePixelRatio) - 2;
+  ctx.font = (11 * devicePixelRatio) + 'px system-ui'; ctx.fillStyle = css.getPropertyValue('--muted');
+  ctx.fillText(max.toFixed(0) + ' ms', 4, 12 * devicePixelRatio);
+  hist.forEach((h, i) => { if (h.und) { ctx.fillStyle = css.getPropertyValue('--bad'); ctx.fillRect(x(i) - 1, 0, 2 * devicePixelRatio, H); } });
+  const line = (key, color, dash) => {
+    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 2 * devicePixelRatio; ctx.setLineDash(dash);
+    let started = false;
+    hist.forEach((h, i) => { const v = h[key]; if (v === null) { started = false; return; }
+      if (!started) { ctx.moveTo(x(i), y(v)); started = true; } else ctx.lineTo(x(i), y(v)); });
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  line('tgt', css.getPropertyValue('--muted'), [6, 6]);
+  line('lvl', css.getPropertyValue('--accent'), []);
+}
+
+async function loadSettings() {
+  const s = await (await fetch('/api/settings', {cache: 'no-store'})).json();
+  for (const [k, v] of Object.entries(s)) {
+    const el = form.elements[k]; if (!el) continue;
+    if (el.type === 'checkbox') el.checked = v; else el.value = String(v);
+  }
+  dirty = false;
+}
+
+function msg(text, ok) { const m = $('msg'); m.textContent = text; m.className = ok ? 'ok' : 'err'; }
+
+form.addEventListener('input', () => { dirty = true; });
+form.addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const body = {};
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') body[el.name] = el.checked;
+    else if (el.name === 'usb_headset') body[el.name] = el.value === 'true';
+    else if (NUM.includes(el.name)) body[el.name] = Number(el.value);
+    else body[el.name] = el.value.trim();
+  }
+  const r = await fetch('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!j.ok) { msg('Not saved: invalid ' + j.error, false); return; }
+  dirty = false;
+  msg(j.reboot_needed ? 'Saved. USB change needs a reboot.' : 'Saved and applied.', true);
+});
+$('reload').onclick = () => loadSettings().then(() => msg('Reverted to saved settings.', true));
+$('defaults').onclick = async () => {
+  if (!confirm('Restore all settings to the firmware defaults?')) return;
+  await fetch('/api/defaults', {method: 'POST'}); await loadSettings(); msg('Defaults restored.', true);
+};
+async function reboot() {
+  if (!confirm('Reboot the ESP32? Audio stops for a few seconds and the PS5 sees the USB device reconnect.')) return;
+  await fetch('/api/reboot', {method: 'POST'}); msg('Rebooting…', true);
+  setTimeout(() => loadSettings().catch(() => {}), 8000);
+}
+$('reboot').onclick = reboot; $('reboot2').onclick = reboot;
+
+loadSettings().catch(() => msg('Could not load settings.', false));
+poll(); setInterval(poll, 1000);
+addEventListener('resize', draw);
+</script>
+</body>
+</html>
